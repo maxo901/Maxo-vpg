@@ -1,0 +1,6 @@
+{
+  "name": "MAXO VPN",
+  "description": "فیلترشکن و کلاینت WireGuard فوق‌حرفه‌ای با تم شرابی-مشکی پارتیکل‌دار، اتصال به حساب موزیلا، تست پینگ واقعی و نمایش سرعت دانلود و آپلود",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

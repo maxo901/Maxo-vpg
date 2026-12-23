@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="maxo_obsidian">#090507</color>
+    <color name="maxo_burgundy">#B31D46</color>
+    <color name="maxo_rose">#E03A64</color>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+</resources>

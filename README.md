@@ -1,11 +1,17 @@
-<div align="center">
+# MAXO VPN
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+کلاینت اندروید با طراحی شرابی–مشکی پارتیکل‌دار، موتور واقعی **WireGuard**، پشتیبانی از **حساب موزیلا (OAuth PKCE)**، دریافت خودکار سرورهای عمومی موزیلا (**Remote Settings `vpn-serverlist`**)، تست پینگ واقعی، **انتخاب بهترین سرور**، نمایش سرعت لحظه‌ای دانلود/آپلود داخل برنامه و نوتیفیکیشن و پایشگر حجم ۵۰ گیگابایتی.
 
-  <h1>Built with AI Studio</h2>
+## ساخت فایل APK در GitHub Actions
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+این مخزن به‌صورت کامل برای بیلد خودکار در GitHub Actions آماده است (فایل `.github/workflows/build-apk.yml`).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+1. پروژه را روی مخزن گیت‌هاب خود پوش کنید.
+2. در گیت‌هاب وارد تب **Actions** شوید و روی ورک‌فلو **Build MAXO VPN APK** بزنید.
+3. پس از پایان بیلد، فایل **`MAXO-VPN-debug.apk`** را از بخش **Artifacts** دانلود و روی گوشی نصب کنید.
 
-</div>
+### نکات مهم پیش‌گیری از خطا در گیت‌هاب
+- فایل `debug.keystore` در `.gitignore` قرار دارد، بنابراین ورک‌فلو به‌صورت خودکار آن را با `keytool` می‌سازد تا بیلد دیباگ بدون خطا انجام شود.
+- مجوز اجرایی `gradlew` به‌طور خودکار تنظیم می‌شود.
+- نبود `google-services.json` و `.env` باعث خطا نمی‌شود و قوانین ProGuard برای WireGuard، Room و OkHttp اضافه شده‌اند.
+- برای خروجی امضاشده **Release APK**، سه سکرت `KEYSTORE_BASE64`، `STORE_PASSWORD` و `KEY_PASSWORD` را در تنظیمات مخزن اضافه کنید.

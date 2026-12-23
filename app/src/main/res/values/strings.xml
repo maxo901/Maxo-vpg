@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MAXO VPN</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">خانه</string>
+    <string name="nav_servers">سرورها</string>
+    <string name="nav_account">موزیلا</string>
+    <string name="nav_settings">تنظیمات</string>
+
+    <!-- Connection States -->
+    <string name="status_disconnected">قطع شده</string>
+    <string name="status_connecting">در حال اتصال…</string>
+    <string name="status_connected">متصل و ایمن</string>
+    <string name="status_disconnecting">در حال قطع اتصال…</string>
+    <string name="status_error">خطا در اتصال</string>
+    <string name="tap_to_connect">برای اتصال لمس کنید</string>
+    <string name="tap_to_disconnect">برای قطع اتصال لمس کنید</string>
+
+    <!-- Home -->
+    <string name="active_server">سرور انتخاب‌شده</string>
+    <string name="no_server_selected">هنوز سروری اضافه نشده</string>
+    <string name="no_server_hint">حساب موزیلا را متصل کنید یا کانفیگ WireGuard وارد نمایید</string>
+    <string name="select_best">انتخاب بهترین</string>
+    <string name="speed_download">دانلود</string>
+    <string name="speed_upload">آپلود</string>
+    <string name="session_time">مدت اتصال</string>
+    <string name="quota_title">سقف مصرف ماهانه</string>
+    <string name="quota_subtitle">پایشگر محلی حجم مصرفی (پیش‌فرض ۵۰ گیگابایت)</string>
+    <string name="add_mozilla_account">افزودن حساب موزیلا</string>
+
+    <!-- Servers -->
+    <string name="servers_title">لیست سرورها</string>
+    <string name="test_all_pings">تست پینگ همه</string>
+    <string name="testing_pings">در حال تست پینگ…</string>
+    <string name="import_config">افزودن کانفیگ</string>
+    <string name="search_servers_hint">جستجوی کشور یا نام سرور…</string>
+    <string name="empty_servers_title">لیست سرورها خالی است</string>
+    <string name="empty_servers_desc">با اتصال حساب موزیلا یا وارد کردن فایل کانفیگ WireGuard (.conf) سرورهای واقعی خود را اضافه کنید و پینگ بگیرید.</string>
+    <string name="ping_unreachable">بدون پاسخ</string>
+    <string name="ping_not_tested">تست نشده</string>
+    <string name="best_badge">بهترین پینگ</string>
+
+    <!-- Account & Mozilla Portal -->
+    <string name="mozilla_section_title">اتصال حساب موزیلا</string>
+    <string name="mozilla_hero_desc">ورود امن درون‌برنامه‌ای از طریق پروتکل رسمی OAuth PKCE موزیلا. رمز عبور شما هرگز در برنامه خوانده یا ذخیره نمی‌شود و کلید خصوصی WireGuard روی دستگاه رمزنگاری می‌گردد.</string>
+    <string name="mozilla_plan_note">نکته شفاف: سرویس رایگان فایرفاکس (۵۰ گیگابایت در ماه) داخل مرورگر فایرفاکس ارائه می‌شود. برای دریافت خودکار لیست سرورهای سیستمی Mozilla VPN نیاز به اشتراک فعال موزیلا دارید؛ همچنین می‌توانید هر فایل کانفیگ WireGuard (.conf) را مستقیماً وارد کنید.</string>
+    <string name="import_conf_file">وارد کردن فایل .conf</string>
+    <string name="paste_conf_text">چسباندن متن کانفیگ</string>
+    <string name="manual_server_entry">ثبت دستی سرور</string>
+    <string name="sign_out_mozilla">خروج از حساب موزیلا</string>
+    <string name="mozilla_portal_title">پورتال امن موزیلا</string>
+
+    <!-- Notifications -->
+    <string name="vpn_notification_channel_name">وضعیت اتصال MAXO VPN</string>
+    <string name="vpn_notification_channel_desc">نمایش وضعیت تونل VPN، سرعت دانلود و آپلود و مصرف لحظه‌ای</string>
+    <string name="vpn_notification_disconnect">قطع اتصال</string>
+    <string name="vpn_permission_denied">مجوز اتصال VPN توسط کاربر لغو شد.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">آمار و تنظیمات</string>
+    <string name="pref_live_notification">نمایش سرعت در نوتیفیکیشن</string>
+    <string name="pref_particles">انیمیشن پارتیکل پس‌زمینه</string>
+    <string name="pref_bypass_lan">عبور مستقیم شبکه محلی (LAN)</string>
+    <string name="pref_dns_title">DNS اختصاصی تونل</string>
+    <string name="pref_quota_limit">سقف پایش حجم ماهانه</string>
+    <string name="reset_usage">بازنشانی آمار مصرف</string>
+    <string name="security_info_title">امنیت و شفافیت</string>
+    <string name="security_info_desc">موتور تونل: WireGuard رسمی اندروید. رمزهای عبور هرگز ذخیره نمی‌شوند و کلیدهای خصوصی در Android Keystore رمزنگاری می‌شوند.</string>
+</resources>
