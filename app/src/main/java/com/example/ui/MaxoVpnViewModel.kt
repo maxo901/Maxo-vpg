@@ -101,11 +101,11 @@ class MaxoVpnViewModel(
         }
         val target = selectedServer.value ?: servers.value.firstOrNull()
         if (target == null) {
-            _events.tryEmit(UiEvent.ShowMessage("ابتدا حساب موزیلا را متصل کنید یا یک کانفیگ WireGuard اضافه نمایید.", isError = true))
+            _events.tryEmit(UiEvent.ShowMessage("ابتدا یک کانفیگ واقعی WireGuard اضافه کنید.", isError = true))
             _currentDestination.value = AppDestination.ACCOUNT
             return
         }
-        if (tunnelController.isVpnPermissionNeeded(target)) {
+        if (tunnelController.isVpnPermissionNeeded()) {
             pendingConnectServer = target
             _events.tryEmit(UiEvent.RequestVpnPermission)
         } else {
@@ -119,7 +119,7 @@ class MaxoVpnViewModel(
         if (granted && target != null) {
             tunnelController.connect(target)
         } else if (!granted) {
-            _events.tryEmit(UiEvent.ShowMessage("مجوز اتصال VPN لغو شد.", isError = true))
+            _events.tryEmit(UiEvent.ShowMessage("برای اتصال واقعی نیاز به تأیید مجوز VPN اندروید است.", isError = true))
         }
     }
 
@@ -159,10 +159,9 @@ class MaxoVpnViewModel(
                     async {
                         val ms = PingTester.measureLatencyMs(server.endpointHost, server.endpointPort)
                         repository.updatePing(server.id, ms)
-                        server.id to ms
                     }
                 }.awaitAll()
-                _events.tryEmit(UiEvent.ShowMessage("تست پینگ واقعی برای ${list.size} سرور انجام شد."))
+                _events.tryEmit(UiEvent.ShowMessage("تست پینگ واقعی انجام شد."))
             } finally {
                 _isTestingPings.value = false
             }
@@ -176,8 +175,7 @@ class MaxoVpnViewModel(
                 _events.tryEmit(UiEvent.ShowMessage("هنوز سروری در لیست نیست.", isError = true))
                 return@launch
             }
-            val needsTest = list.none { it.lastPingMs > 0 }
-            if (needsTest) {
+            if (list.none { it.lastPingMs > 0 }) {
                 _isTestingPings.value = true
                 try {
                     list.map { server ->
@@ -194,11 +192,9 @@ class MaxoVpnViewModel(
             val best = list.filter { it.lastPingMs > 0 }.minByOrNull { it.lastPingMs }
             if (best != null) {
                 repository.selectServer(best.id)
-                _events.tryEmit(
-                    UiEvent.ShowMessage("بهترین سرور انتخاب شد: ${best.countryName} (${best.lastPingMs} ms)")
-                )
+                _events.tryEmit(UiEvent.ShowMessage("بهترین سرور: ${best.countryName} (${best.lastPingMs} ms)"))
             } else {
-                _events.tryEmit(UiEvent.ShowMessage("هیچ سروری به تست پینگ پاسخ نداد.", isError = true))
+                _events.tryEmit(UiEvent.ShowMessage("هیچ سروری پاسخ نداد.", isError = true))
             }
         }
     }
@@ -207,11 +203,6 @@ class MaxoVpnViewModel(
         val session = mozillaApiClient.createPkceSession()
         _activePkceSession.value = session
         _pendingPortalUrl.value = session.loginUrl
-    }
-
-    fun openFirefoxAccountsPortal() {
-        _activePkceSession.value = null
-        _pendingPortalUrl.value = MozillaVpnApiClient.FIREFOX_ACCOUNTS_PORTAL
     }
 
     fun dismissMozillaPortal() {
@@ -223,26 +214,6 @@ class MaxoVpnViewModel(
         _accountAddedBanner.value = null
     }
 
-    fun syncFreeMozillaServers() {
-        if (_isMozillaBusy.value) return
-        _isMozillaBusy.value = true
-        viewModelScope.launch {
-            try {
-                val fpnServers = mozillaApiClient.fetchRemoteSettingsServers()
-                if (fpnServers.isNotEmpty()) {
-                    repository.replaceMozillaServers(fpnServers, VpnServerEntity.SOURCE_MOZILLA_FREE)
-                    _events.tryEmit(UiEvent.ShowMessage("${fpnServers.size} سرور رسمی رایگان موزیلا دریافت شد و در حال تست پینگ است."))
-                    _currentDestination.value = AppDestination.SERVERS
-                    testAllPings()
-                } else {
-                    _events.tryEmit(UiEvent.ShowMessage("لیست سرورهای عمومی موزیلا در دسترس نبود. اتصال اینترنت را بررسی کنید.", isError = true))
-                }
-            } finally {
-                _isMozillaBusy.value = false
-            }
-        }
-    }
-
     fun onMozillaAuthCodeReceived(code: String) {
         val session = _activePkceSession.value ?: return
         _pendingPortalUrl.value = null
@@ -252,25 +223,16 @@ class MaxoVpnViewModel(
                 when (val res = mozillaApiClient.completeLoginAndFetchServers(code, session.codeVerifier)) {
                     is MozillaSyncResult.Success -> {
                         repository.saveMozillaAccount(res.account)
-                        if (res.wireGuardServers.isNotEmpty()) {
-                            repository.replaceMozillaServers(res.wireGuardServers, VpnServerEntity.SOURCE_MOZILLA)
+                        if (res.servers.isNotEmpty()) {
+                            repository.replaceMozillaServers(res.servers)
                         }
-                        if (res.fpnServers.isNotEmpty()) {
-                            repository.replaceMozillaServers(res.fpnServers, VpnServerEntity.SOURCE_MOZILLA_FREE)
-                        }
-                        val total = res.wireGuardServers.size + res.fpnServers.size
                         _activePkceSession.value = null
-                        _accountAddedBanner.value = res.account.email to total
-                        if (total > 0) {
-                            _events.tryEmit(
-                                UiEvent.ShowMessage("حساب ${res.account.email} اضافه شد و $total سرور دریافت گردید.")
-                            )
+                        _accountAddedBanner.value = res.account.email to res.servers.size
+                        if (res.servers.isNotEmpty()) {
                             _currentDestination.value = AppDestination.SERVERS
                             testAllPings()
                         } else {
-                            _events.tryEmit(
-                                UiEvent.ShowMessage(res.infoMessageFa ?: "حساب ${res.account.email} اضافه شد.")
-                            )
+                            _events.tryEmit(UiEvent.ShowMessage(res.infoMessageFa ?: "حساب اضافه شد."))
                             _currentDestination.value = AppDestination.ACCOUNT
                         }
                     }
@@ -285,10 +247,7 @@ class MaxoVpnViewModel(
     }
 
     fun refreshMozillaServers() {
-        val account = mozillaAccount.value ?: run {
-            syncFreeMozillaServers()
-            return
-        }
+        val account = mozillaAccount.value ?: return
         if (_isMozillaBusy.value) return
         _isMozillaBusy.value = true
         viewModelScope.launch {
@@ -296,15 +255,9 @@ class MaxoVpnViewModel(
                 when (val res = mozillaApiClient.refreshServers(account)) {
                     is MozillaSyncResult.Success -> {
                         repository.saveMozillaAccount(res.account)
-                        if (res.wireGuardServers.isNotEmpty()) {
-                            repository.replaceMozillaServers(res.wireGuardServers, VpnServerEntity.SOURCE_MOZILLA)
-                        }
-                        if (res.fpnServers.isNotEmpty()) {
-                            repository.replaceMozillaServers(res.fpnServers, VpnServerEntity.SOURCE_MOZILLA_FREE)
-                        }
-                        val total = res.wireGuardServers.size + res.fpnServers.size
-                        _events.tryEmit(UiEvent.ShowMessage("$total سرور موزیلا بروزرسانی شد."))
-                        if (total > 0) testAllPings()
+                        repository.replaceMozillaServers(res.servers)
+                        _events.tryEmit(UiEvent.ShowMessage("${res.servers.size} سرور بروزرسانی شد."))
+                        testAllPings()
                     }
                     is MozillaSyncResult.Error -> {
                         _events.tryEmit(UiEvent.ShowMessage(res.messageFa, isError = true))
@@ -322,7 +275,7 @@ class MaxoVpnViewModel(
                 tunnelController.disconnect()
             }
             repository.signOutMozilla()
-            _events.tryEmit(UiEvent.ShowMessage("خروج از حساب موزیلا انجام شد."))
+            _events.tryEmit(UiEvent.ShowMessage("خروج از حساب انجام شد."))
         }
     }
 
@@ -331,7 +284,7 @@ class MaxoVpnViewModel(
             when (val parsed = WireGuardConfigParser.parse(rawText, displayName, countryCode)) {
                 is ConfigParseResult.Success -> {
                     val newId = repository.addServer(parsed.server, selectImmediately = true)
-                    _events.tryEmit(UiEvent.ShowMessage("کانفیگ «${parsed.server.name}» با موفقیت افزوده شد."))
+                    _events.tryEmit(UiEvent.ShowMessage("کانفیگ «${parsed.server.name}» اضافه شد."))
                     val ping = PingTester.measureLatencyMs(parsed.server.endpointHost, parsed.server.endpointPort)
                     repository.updatePing(newId, ping)
                     _currentDestination.value = AppDestination.HOME

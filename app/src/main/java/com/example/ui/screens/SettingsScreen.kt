@@ -198,8 +198,8 @@ fun SettingsScreen(
                 tag = "toggle_live_notification"
             )
             SettingToggleRow(
-                title = stringResource(R.string.pref_particles),
-                subtitle = "پارتیکل‌های متحرک شرابی در پس‌زمینه برنامه",
+                title = "هاله نور پس‌زمینه",
+                subtitle = "نورپردازی مینیمال شرابی پشت صفحه اصلی",
                 icon = Icons.Rounded.AutoAwesome,
                 checked = preferences.particlesEnabled,
                 onCheckedChange = onSetParticlesEnabled,

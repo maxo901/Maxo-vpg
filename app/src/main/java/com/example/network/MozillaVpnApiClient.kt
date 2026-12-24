@@ -12,7 +12,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -22,22 +21,14 @@ import java.util.concurrent.TimeUnit
 data class MozillaPkceSession(
     val codeVerifier: String,
     val codeChallenge: String,
-    val state: String,
+    val callbackPort: Int,
     val loginUrl: String
-)
-
-private data class FpnStatusBundle(
-    val proxyToken: String,
-    val quotaLimitBytes: Long,
-    val quotaRemainingBytes: Long,
-    val quotaResetAt: String
 )
 
 sealed class MozillaSyncResult {
     data class Success(
         val account: MozillaAccountEntity,
-        val wireGuardServers: List<VpnServerEntity>,
-        val fpnServers: List<VpnServerEntity>,
+        val servers: List<VpnServerEntity>,
         val infoMessageFa: String? = null
     ) : MozillaSyncResult()
 
@@ -45,12 +36,11 @@ sealed class MozillaSyncResult {
 }
 
 /**
- * Integrates with BOTH:
- * 1) Paid Mozilla VPN WireGuard API (`/api/v1/vpn/device`, `/api/v1/vpn/servers`)
- * 2) Free Firefox 50 GB IP Protection API (`/api/v1/fpn/activate`, `/api/v1/fpn/status`,
- *    `/api/v1/fpn/token`) and Mozilla's public Remote Settings `vpn-serverlist` collection.
- *
- * Never requests, reads, or stores user passwords.
+ * Integrates with Mozilla VPN's official desktop loopback PKCE OAuth flow
+ * (`login/linux?code_challenge=...&code_challenge_method=S256&port=...`) which
+ * avoids the `login/android` deep-link WebView error ("Oops! Something went wrong.")
+ * and fetches real WireGuard device keys & relay servers when the account has an
+ * active Mozilla VPN subscription.
  */
 class MozillaVpnApiClient {
     private val http = OkHttpClient.Builder()
@@ -60,49 +50,26 @@ class MozillaVpnApiClient {
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val emptyJsonBody = "{}".toRequestBody(jsonMedia)
 
     fun createPkceSession(): MozillaPkceSession {
         val verifierBytes = ByteArray(32)
-        val stateBytes = ByteArray(16)
         val rng = SecureRandom()
         rng.nextBytes(verifierBytes)
-        rng.nextBytes(stateBytes)
 
         val verifier = Base64.encodeToString(verifierBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
-        val state = Base64.encodeToString(stateBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.encodeToString(challengeBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+        val port = 45000 + rng.nextInt(15000)
 
         val encodedChallenge = URLEncoder.encode(challenge, "UTF-8")
-        val encodedState = URLEncoder.encode(state, "UTF-8")
-        val loginUrl = "$BASE_URL/api/v2/vpn/login/android?code_challenge=$encodedChallenge&code_challenge_method=S256&state=$encodedState"
+        // Do NOT append unsupported `state` param on /api/v2/vpn/login/* (Mozilla rejects it with "Oops!")
+        val loginUrl = "$BASE_URL/api/v2/vpn/login/linux?code_challenge=$encodedChallenge&code_challenge_method=S256&port=$port"
         return MozillaPkceSession(
             codeVerifier = verifier,
             codeChallenge = challenge,
-            state = state,
+            callbackPort = port,
             loginUrl = loginUrl
         )
-    }
-
-    /**
-     * Fetches the live public Firefox IP Protection server catalog from Mozilla Remote Settings.
-     * Filters out quarantined servers and maps countries, flags, hostnames, and ports.
-     */
-    suspend fun fetchRemoteSettingsServers(): List<VpnServerEntity> = withContext(Dispatchers.IO) {
-        runCatching {
-            val req = Request.Builder()
-                .url(REMOTE_SETTINGS_SERVERLIST_URL)
-                .header("Accept", "application/json")
-                .get()
-                .build()
-
-            http.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext emptyList()
-                val raw = resp.body?.string().orEmpty()
-                parseRemoteSettingsJson(raw)
-            }
-        }.getOrDefault(emptyList())
     }
 
     suspend fun completeLoginAndFetchServers(
@@ -127,68 +94,86 @@ class MozillaVpnApiClient {
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
                     return@withContext MozillaSyncResult.Error(
-                        "تأیید ورود موزیلا ناموفق بود (کد ${resp.code}). لطفاً دوباره وارد شوید."
+                        "تأیید ورود موزیلا ناموفق بود (کد ${resp.code})."
                     )
                 }
                 val json = JSONObject(raw)
                 val accessToken = json.optString("token")
                 if (accessToken.isBlank()) {
-                    return@withContext MozillaSyncResult.Error("توکن احراز هویت از سرور موزیلا دریافت نشد.")
+                    return@withContext MozillaSyncResult.Error("توکن ورود از موزیلا دریافت نشد.")
                 }
                 accessToken to json.optJSONObject("user")
             }
 
             val email = userObj?.optString("email").orEmpty().ifBlank { "mozilla-user" }
             val displayName = userObj?.optString("display_name").orEmpty().ifBlank { email.substringBefore("@") }
-            val subscriptions = userObj?.optJSONObject("subscriptions")
-            val isSubscribed = subscriptions?.optJSONObject("vpn")?.optBoolean("active", false) ?: false
+            val isSubscribed = userObj?.optJSONObject("subscriptions")
+                ?.optJSONObject("vpn")
+                ?.optBoolean("active", false) ?: false
 
-            // Generate local Curve25519 keypair; private key never leaves the device
             val keyPair = KeyPair()
             val privateKeyBase64 = keyPair.privateKey.toBase64()
             val publicKeyBase64 = keyPair.publicKey.toBase64()
             val encryptedPrivateKey = KeystoreCrypto.encrypt(privateKeyBase64)
             val encryptedToken = KeystoreCrypto.encrypt(token)
 
-            var ipv4 = "—"
-            var ipv6 = ""
-            val wireGuardServers = mutableListOf<VpnServerEntity>()
-
-            if (isSubscribed) {
-                val devicePayload = JSONObject()
-                    .put("name", deviceName)
-                    .put("pubkey", publicKeyBase64)
-                    .toString()
-                    .toRequestBody(jsonMedia)
-
-                val deviceReq = Request.Builder()
-                    .url("$BASE_URL/api/v1/vpn/device")
-                    .header("Authorization", "Bearer $token")
-                    .header("Accept", "application/json")
-                    .post(devicePayload)
-                    .build()
-
-                runCatching {
-                    http.newCall(deviceReq).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val devJson = JSONObject(resp.body?.string().orEmpty())
-                            ipv4 = devJson.optString("ipv4_address").ifBlank { "10.64.0.2/32" }
-                            ipv6 = devJson.optString("ipv6_address")
-                        }
-                    }
-                }
-
-                val clientAddresses = listOf(ipv4, ipv6)
-                    .filter { it.isNotBlank() && it != "—" }
-                    .joinToString(", ")
-                    .ifBlank { "10.64.0.2/32" }
-
-                wireGuardServers.addAll(tryFetchWireGuardServers(token, encryptedPrivateKey, clientAddresses))
+            if (!isSubscribed) {
+                val freeAccount = MozillaAccountEntity(
+                    email = email,
+                    displayName = displayName,
+                    deviceName = deviceName,
+                    devicePublicKey = publicKeyBase64,
+                    allocatedIpv4 = "—",
+                    allocatedIpv6 = "",
+                    isSubscribed = false,
+                    encryptedAccessToken = encryptedToken,
+                    encryptedDevicePrivateKey = encryptedPrivateKey
+                )
+                return@withContext MozillaSyncResult.Success(
+                    account = freeAccount,
+                    servers = emptyList(),
+                    infoMessageFa = "حساب $email تأیید شد، اما اشتراک فعال Mozilla VPN ندارد. طرح رایگان ۵۰ گیگ فقط داخل مرورگر فایرفاکس کار می‌کند و کلید WireGuard نمی‌دهد؛ برای اتصال سیستمی باید کانفیگ WireGuard واقعی وارد کنید."
+                )
             }
 
-            // Always try activating & syncing the free Firefox 50 GB IP Protection tier
-            val fpnBundle = activateAndFetchFpn(token)
-            val fpnServers = fetchRemoteSettingsServers()
+            val devicePayload = JSONObject()
+                .put("name", deviceName)
+                .put("pubkey", publicKeyBase64)
+                .toString()
+                .toRequestBody(jsonMedia)
+
+            val deviceReq = Request.Builder()
+                .url("$BASE_URL/api/v1/vpn/device")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .post(devicePayload)
+                .build()
+
+            val (ipv4, ipv6) = http.newCall(deviceReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val savedAccount = MozillaAccountEntity(
+                        email = email,
+                        displayName = displayName,
+                        deviceName = deviceName,
+                        devicePublicKey = publicKeyBase64,
+                        allocatedIpv4 = "—",
+                        allocatedIpv6 = "",
+                        isSubscribed = true,
+                        encryptedAccessToken = encryptedToken,
+                        encryptedDevicePrivateKey = encryptedPrivateKey
+                    )
+                    return@withContext MozillaSyncResult.Success(
+                        account = savedAccount,
+                        servers = emptyList(),
+                        infoMessageFa = "حساب تأیید شد اما ثبت دستگاه ناموفق بود (کد ${resp.code})."
+                    )
+                }
+                val devJson = JSONObject(resp.body?.string().orEmpty())
+                devJson.optString("ipv4_address").ifBlank { "10.64.0.2/32" } to devJson.optString("ipv6_address")
+            }
+
+            val clientAddresses = listOf(ipv4, ipv6).filter { it.isNotBlank() }.joinToString(", ")
+            val servers = tryFetchWireGuardServers(token, encryptedPrivateKey, clientAddresses)
 
             val account = MozillaAccountEntity(
                 email = email,
@@ -197,37 +182,13 @@ class MozillaVpnApiClient {
                 devicePublicKey = publicKeyBase64,
                 allocatedIpv4 = ipv4,
                 allocatedIpv6 = ipv6,
-                isSubscribed = isSubscribed || wireGuardServers.isNotEmpty(),
+                isSubscribed = true,
                 encryptedAccessToken = encryptedToken,
-                encryptedDevicePrivateKey = encryptedPrivateKey,
-                encryptedFpnProxyToken = KeystoreCrypto.encrypt(fpnBundle.proxyToken),
-                quotaLimitBytes = fpnBundle.quotaLimitBytes,
-                quotaRemainingBytes = fpnBundle.quotaRemainingBytes,
-                quotaResetAt = fpnBundle.quotaResetAt
+                encryptedDevicePrivateKey = encryptedPrivateKey
             )
-
-            val totalCount = wireGuardServers.size + fpnServers.size
-            val infoMsg = when {
-                wireGuardServers.isNotEmpty() -> null
-                fpnServers.isNotEmpty() && fpnBundle.proxyToken.isNotBlank() ->
-                    "حساب $email اضافه شد و ${fpnServers.size} سرور رایگان موزیلا (پروکسی HTTPS/FPN) آماده اتصال و تست پینگ هستند."
-                fpnServers.isNotEmpty() ->
-                    "حساب $email اضافه شد و ${fpnServers.size} سرور از لیست عمومی موزیلا دریافت شد. برای دریافت توکن اتصال، در بخش حساب روی «بروزرسانی سرورها» بزنید."
-                totalCount == 0 ->
-                    "حساب $email اضافه شد، اما فعلاً پاسخی از سرورهای لیست موزیلا دریافت نشد."
-                else -> null
-            }
-
-            MozillaSyncResult.Success(
-                account = account,
-                wireGuardServers = wireGuardServers,
-                fpnServers = fpnServers,
-                infoMessageFa = infoMsg
-            )
+            MozillaSyncResult.Success(account = account, servers = servers)
         } catch (ex: Exception) {
-            MozillaSyncResult.Error(
-                "خطا در ارتباط با سرور موزیلا: ${ex.localizedMessage ?: "اتصال اینترنت را بررسی کنید."}"
-            )
+            MozillaSyncResult.Error("خطای ارتباط با موزیلا: ${ex.localizedMessage ?: "شبکه را بررسی کنید."}")
         }
     }
 
@@ -235,106 +196,23 @@ class MozillaVpnApiClient {
         withContext(Dispatchers.IO) {
             val token = KeystoreCrypto.decrypt(account.encryptedAccessToken)
             if (token.isBlank()) {
-                return@withContext MozillaSyncResult.Error("نشست موزیلا منقضی شده است. لطفاً دوباره وارد شوید.")
+                return@withContext MozillaSyncResult.Error("نشست موزیلا منقضی شده. دوباره وارد شوید.")
             }
             val clientAddresses = listOf(account.allocatedIpv4, account.allocatedIpv6)
                 .filter { it.isNotBlank() && it != "—" }
                 .joinToString(", ")
                 .ifBlank { "10.64.0.2/32" }
 
-            runCatching {
-                val wgServers = if (account.isSubscribed) {
-                    tryFetchWireGuardServers(token, account.encryptedDevicePrivateKey, clientAddresses)
-                } else emptyList()
-
-                val fpnBundle = activateAndFetchFpn(token)
-                val fpnServers = fetchRemoteSettingsServers()
-
-                val updatedAccount = account.copy(
-                    encryptedFpnProxyToken = if (fpnBundle.proxyToken.isNotBlank()) {
-                        KeystoreCrypto.encrypt(fpnBundle.proxyToken)
-                    } else account.encryptedFpnProxyToken,
-                    quotaLimitBytes = if (fpnBundle.quotaLimitBytes > 0L) fpnBundle.quotaLimitBytes else account.quotaLimitBytes,
-                    quotaRemainingBytes = if (fpnBundle.quotaLimitBytes > 0L) fpnBundle.quotaRemainingBytes else account.quotaRemainingBytes,
-                    quotaResetAt = fpnBundle.quotaResetAt.ifBlank { account.quotaResetAt },
-                    lastSyncedAt = System.currentTimeMillis()
-                )
-
+            val servers = tryFetchWireGuardServers(token, account.encryptedDevicePrivateKey, clientAddresses)
+            if (servers.isEmpty()) {
+                MozillaSyncResult.Error("این حساب سرور WireGuard فعال ندارد.")
+            } else {
                 MozillaSyncResult.Success(
-                    account = updatedAccount,
-                    wireGuardServers = wgServers,
-                    fpnServers = fpnServers
+                    account = account.copy(isSubscribed = true, lastSyncedAt = System.currentTimeMillis()),
+                    servers = servers
                 )
-            }.getOrElse { ex ->
-                MozillaSyncResult.Error("خطای شبکه در بروزرسانی سرورها: ${ex.localizedMessage ?: "نامشخص"}")
             }
         }
-
-    private fun activateAndFetchFpn(token: String): FpnStatusBundle {
-        var quotaLimit = 0L
-        var quotaRemaining = 0L
-        var quotaReset = ""
-        var proxyToken = ""
-
-        // 1. Activate FPN / IP Protection on this Mozilla account
-        runCatching {
-            val req = Request.Builder()
-                .url("$BASE_URL/api/v1/fpn/activate")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .post(emptyJsonBody)
-                .build()
-            http.newCall(req).execute().use { resp ->
-                resp.header("X-Quota-Limit")?.toLongOrNull()?.let { quotaLimit = it }
-                resp.header("X-Quota-Remaining")?.toLongOrNull()?.let { quotaRemaining = it }
-                resp.header("X-Quota-Reset")?.let { quotaReset = it }
-            }
-        }
-
-        // 2. Query FPN status for real X-Quota-* headers
-        runCatching {
-            val req = Request.Builder()
-                .url("$BASE_URL/api/v1/fpn/status")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .get()
-                .build()
-            http.newCall(req).execute().use { resp ->
-                resp.header("X-Quota-Limit")?.toLongOrNull()?.let { quotaLimit = it }
-                resp.header("X-Quota-Remaining")?.toLongOrNull()?.let { quotaRemaining = it }
-                resp.header("X-Quota-Reset")?.let { quotaReset = it }
-            }
-        }
-
-        // 3. Request short-lived ProxyPass JWT token
-        runCatching {
-            val req = Request.Builder()
-                .url("$BASE_URL/api/v1/fpn/token")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .post(emptyJsonBody)
-                .build()
-            http.newCall(req).execute().use { resp ->
-                resp.header("X-Quota-Limit")?.toLongOrNull()?.let { quotaLimit = it }
-                resp.header("X-Quota-Remaining")?.toLongOrNull()?.let { quotaRemaining = it }
-                resp.header("X-Quota-Reset")?.let { quotaReset = it }
-                if (resp.isSuccessful) {
-                    val bodyStr = resp.body?.string().orEmpty()
-                    val json = runCatching { JSONObject(bodyStr) }.getOrNull()
-                    proxyToken = json?.optString("token").orEmpty()
-                        .ifBlank { json?.optString("proxy_token").orEmpty() }
-                        .ifBlank { resp.header("Proxy-Authorization").orEmpty().removePrefix("Bearer ").trim() }
-                }
-            }
-        }
-
-        return FpnStatusBundle(
-            proxyToken = proxyToken,
-            quotaLimitBytes = quotaLimit,
-            quotaRemainingBytes = quotaRemaining,
-            quotaResetAt = quotaReset
-        )
-    }
 
     private fun tryFetchWireGuardServers(
         token: String,
@@ -355,85 +233,6 @@ class MozillaVpnApiClient {
                 parseWireGuardServersJson(raw, encryptedPrivateKey, clientAddresses)
             }
         }.getOrDefault(emptyList())
-    }
-
-    private fun parseRemoteSettingsJson(rawJson: String): List<VpnServerEntity> {
-        val result = mutableListOf<VpnServerEntity>()
-        val root = JSONObject(rawJson)
-        val data = root.optJSONArray("data") ?: return emptyList()
-
-        for (i in 0 until data.length()) {
-            val record = data.optJSONObject(i) ?: continue
-            val countryCode = record.optString("code")
-                .ifBlank { record.optString("country_code") }
-                .ifBlank { record.optString("country") }
-                .uppercase()
-            val countryInfo = CountryCatalog.infoFor(countryCode)
-            val fallbackCityName = record.optString("name").ifBlank { countryInfo.persianName }
-
-            val cities = record.optJSONArray("cities")
-            if (cities != null && cities.length() > 0) {
-                for (j in 0 until cities.length()) {
-                    val cityObj = cities.optJSONObject(j) ?: continue
-                    val cityName = cityObj.optString("name").ifBlank { cityObj.optString("code") }
-                    val servers = cityObj.optJSONArray("servers") ?: JSONArray()
-                    val picked = pickHealthyFpnServer(servers) ?: continue
-                    result.add(buildFpnEntity(picked, countryInfo.code, countryInfo.persianName, cityName))
-                }
-            } else {
-                // Flat record schema support
-                if (record.optBoolean("quarantined", false)) continue
-                val host = record.optString("hostname")
-                    .ifBlank { record.optString("host") }
-                if (host.isBlank()) continue
-                val port = record.optInt("port").takeIf { it in 1..65535 } ?: 443
-                result.add(
-                    VpnServerEntity(
-                        name = host.substringBefore(".m1.fastly").ifBlank { fallbackCityName },
-                        countryCode = countryInfo.code,
-                        countryName = countryInfo.persianName,
-                        cityName = fallbackCityName,
-                        endpointHost = host,
-                        endpointPort = port,
-                        source = VpnServerEntity.SOURCE_MOZILLA_FREE,
-                        protocol = VpnServerEntity.PROTOCOL_FPN_PROXY
-                    )
-                )
-            }
-        }
-        return result.distinctBy { "${it.endpointHost}:${it.endpointPort}" }
-    }
-
-    private fun pickHealthyFpnServer(servers: JSONArray): JSONObject? {
-        return (0 until servers.length())
-            .mapNotNull { servers.optJSONObject(it) }
-            .firstOrNull { srv ->
-                !srv.optBoolean("quarantined", false) &&
-                    srv.optString("hostname").isNotBlank()
-            }
-    }
-
-    private fun buildFpnEntity(
-        serverObj: JSONObject,
-        countryCode: String,
-        countryNameFa: String,
-        cityName: String
-    ): VpnServerEntity {
-        val host = serverObj.optString("hostname")
-        val port = serverObj.optInt("port").takeIf { it in 1..65535 }
-            ?: serverObj.optJSONArray("port_ranges")?.optJSONArray(0)?.optInt(0)?.takeIf { it in 1..65535 }
-            ?: 2499
-        val label = cityName.ifBlank { host.substringBefore(".") }
-        return VpnServerEntity(
-            name = label,
-            countryCode = countryCode,
-            countryName = countryNameFa,
-            cityName = cityName,
-            endpointHost = host,
-            endpointPort = port,
-            source = VpnServerEntity.SOURCE_MOZILLA_FREE,
-            protocol = VpnServerEntity.PROTOCOL_FPN_PROXY
-        )
     }
 
     private fun parseWireGuardServersJson(
@@ -484,8 +283,7 @@ class MozillaVpnApiClient {
                         allowedIps = "0.0.0.0/0, ::/0",
                         mtu = 1280,
                         persistentKeepalive = 25,
-                        source = VpnServerEntity.SOURCE_MOZILLA,
-                        protocol = VpnServerEntity.PROTOCOL_WIREGUARD
+                        source = VpnServerEntity.SOURCE_MOZILLA
                     )
                 )
             }
@@ -496,8 +294,6 @@ class MozillaVpnApiClient {
     companion object {
         const val BASE_URL = "https://vpn.mozilla.org"
         const val FIREFOX_ACCOUNTS_PORTAL = "https://accounts.firefox.com"
-        const val REMOTE_SETTINGS_SERVERLIST_URL =
-            "https://firefox.settings.services.mozilla.com/v1/buckets/main/collections/vpn-serverlist/records"
 
         val ALLOWED_HTTPS_DOMAINS = listOf(
             "mozilla.org",

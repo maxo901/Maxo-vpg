@@ -6,6 +6,7 @@ import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -58,18 +59,12 @@ import com.example.ui.theme.VelvetWine
 import com.example.ui.theme.WarmIvory
 import com.example.ui.theme.WineBorderSoft
 
-/**
- * Hardened in-app WebView for official Mozilla Account / VPN OAuth PKCE authentication.
- * - Supports full email + password + verification code & Google/Gmail SSO flows over HTTPS.
- * - Catches OAuth PKCE callback codes across HTTPS and `mozilla-vpn://` custom redirect schemes.
- * - Disables file/content access and never injects JS or reads user passwords.
- */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun MozillaPortalScreen(
     initialUrl: String,
     isPkceLogin: Boolean,
-    expectedState: String?,
+    callbackPort: Int?,
     onAuthCodeReceived: (String) -> Unit,
     onClose: () -> Unit
 ) {
@@ -89,23 +84,18 @@ fun MozillaPortalScreen(
 
     fun tryExtractAuthCode(uri: Uri): Boolean {
         if (!isPkceLogin || codeHandled) return false
+        val code = uri.getQueryParameter("code") ?: return false
+        if (code.isBlank()) return false
+
         val scheme = uri.scheme?.lowercase().orEmpty()
         val host = uri.host?.lowercase().orEmpty()
-        val code = uri.getQueryParameter("code")
-        if (code.isNullOrBlank()) return false
-
-        val isCallback = scheme == "mozilla-vpn" ||
+        val isLocalLoopback = (host == "127.0.0.1" || host == "localhost") &&
+            (callbackPort == null || uri.port == -1 || uri.port == callbackPort)
+        val isMozillaCallback = scheme == "mozilla-vpn" ||
             scheme == "mozillavpn" ||
-            host == "127.0.0.1" ||
-            host == "localhost" ||
             (host == "vpn.mozilla.org" && uri.path.orEmpty().contains("login/success"))
 
-        if (!isCallback) return false
-
-        val returnedState = uri.getQueryParameter("state")
-        if (!expectedState.isNullOrBlank() && !returnedState.isNullOrBlank() && returnedState != expectedState) {
-            return false
-        }
+        if (!isLocalLoopback && !isMozillaCallback) return false
 
         codeHandled = true
         onAuthCodeReceived(code)
@@ -118,7 +108,6 @@ fun MozillaPortalScreen(
             .background(ObsidianVoid)
             .windowInsetsPadding(WindowInsets.safeDrawing)
     ) {
-        // Secure browser chrome header
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -172,23 +161,9 @@ fun MozillaPortalScreen(
                 trackColor = GarnetSurface,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(3.dp)
+                    .height(2.dp)
             )
         }
-
-        Text(
-            text = if (isPkceLogin) {
-                "جیمیل، رمز عبور و کد تأیید ایمیل را در صفحه رسمی موزیلا وارد کنید؛ پس از ورود، حساب به‌صورت خودکار اضافه می‌شود."
-            } else {
-                "مدیریت یا ساخت حساب رسمی Firefox داخل برنامه (رمز عبور شما هرگز خوانده یا ذخیره نمی‌شود)."
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = RoseGold,
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(VelvetWine)
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        )
 
         AndroidView(
             factory = { ctx ->
@@ -200,7 +175,7 @@ fun MozillaPortalScreen(
                     settings.allowContentAccess = false
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
-                    settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
 
                     val cookieManager = CookieManager.getInstance()
                     cookieManager.setAcceptCookie(true)
@@ -222,8 +197,7 @@ fun MozillaPortalScreen(
 
                             val scheme = uri.scheme?.lowercase().orEmpty()
                             val host = uri.host?.lowercase().orEmpty()
-                            val isAllowed = scheme == "https" && MozillaVpnApiClient.isAllowedHttpsHost(host)
-                            if (isAllowed) {
+                            if (scheme == "https" && MozillaVpnApiClient.isAllowedHttpsHost(host)) {
                                 currentUrl = uri.toString()
                                 return false
                             }

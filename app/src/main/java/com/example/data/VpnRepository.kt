@@ -20,8 +20,6 @@ class VpnRepository(
 
     suspend fun getAllServersOnce(): List<VpnServerEntity> = serverDao.getAllServersOnce()
 
-    suspend fun getMozillaAccountOnce(): MozillaAccountEntity? = mozillaAccountDao.getAccountOnce()
-
     suspend fun addServer(server: VpnServerEntity, selectImmediately: Boolean = true): Long {
         val id = serverDao.insertServer(server)
         if (selectImmediately) {
@@ -30,14 +28,14 @@ class VpnRepository(
         return id
     }
 
-    suspend fun replaceMozillaServers(servers: List<VpnServerEntity>, source: String = VpnServerEntity.SOURCE_MOZILLA) {
+    suspend fun replaceMozillaServers(servers: List<VpnServerEntity>) {
         val currentSelected = serverDao.getAllServersOnce().firstOrNull { it.isSelected }
-        serverDao.deleteBySource(source)
+        serverDao.deleteBySource(VpnServerEntity.SOURCE_MOZILLA)
         if (servers.isNotEmpty()) {
             serverDao.insertServers(servers)
             val refreshed = serverDao.getAllServersOnce()
             val match = currentSelected?.let { sel ->
-                refreshed.firstOrNull { it.endpointHost == sel.endpointHost && it.protocol == sel.protocol }
+                refreshed.firstOrNull { it.endpointHost == sel.endpointHost }
             }
             if (match != null) {
                 serverDao.selectServer(match.id)
@@ -66,7 +64,6 @@ class VpnRepository(
     suspend fun signOutMozilla() {
         mozillaAccountDao.clearAccount()
         serverDao.deleteBySource(VpnServerEntity.SOURCE_MOZILLA)
-        serverDao.deleteBySource(VpnServerEntity.SOURCE_MOZILLA_FREE)
     }
 
     suspend fun addTrafficDelta(rxDelta: Long, txDelta: Long) = preferencesManager.addTrafficDelta(rxDelta, txDelta)

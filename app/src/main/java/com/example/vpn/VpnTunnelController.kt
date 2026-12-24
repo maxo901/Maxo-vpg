@@ -6,7 +6,6 @@ import com.example.data.CountryCatalog
 import com.example.data.VpnRepository
 import com.example.data.WireGuardConfigParser
 import com.example.data.local.VpnServerEntity
-import com.example.security.KeystoreCrypto
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
@@ -40,15 +39,11 @@ data class TunnelTelemetry(
     val activeServerName: String = "",
     val activeCountryFlag: String = "🌐",
     val activeEndpoint: String = "",
-    val activeProtocol: String = VpnServerEntity.PROTOCOL_WIREGUARD,
-    val localProxyEndpoint: String? = null,
     val rxSpeedBps: Long = 0L,
     val txSpeedBps: Long = 0L,
     val sessionRxBytes: Long = 0L,
     val sessionTxBytes: Long = 0L,
     val sessionDurationSec: Long = 0L,
-    val rxHistory: List<Float> = List(24) { 0f },
-    val txHistory: List<Float> = List(24) { 0f },
     val errorMessage: String? = null
 )
 
@@ -63,12 +58,10 @@ class VpnTunnelController(
     val telemetry: StateFlow<TunnelTelemetry> = _telemetry.asStateFlow()
 
     private var monitorJob: Job? = null
-    private var proxyBridge: FpnLocalProxyBridge? = null
     private var connectedAtMs: Long = 0L
     private var lastSampleTimeMs: Long = 0L
     private var lastRxBytes: Long = 0L
     private var lastTxBytes: Long = 0L
-    private var usingDeviceTrafficFallback = false
 
     private val maxoTunnel = object : Tunnel {
         override fun getName(): String = "maxo0"
@@ -94,23 +87,12 @@ class VpnTunnelController(
         }
     }
 
-    fun isVpnPermissionNeeded(server: VpnServerEntity? = null): Boolean {
-        if (server?.protocol == VpnServerEntity.PROTOCOL_FPN_PROXY) return false
-        return GoBackend.VpnService.prepare(context) != null
-    }
+    fun isVpnPermissionNeeded(): Boolean = GoBackend.VpnService.prepare(context) != null
 
     fun prepareVpnIntent() = GoBackend.VpnService.prepare(context)
 
     fun connect(server: VpnServerEntity) {
         if (_telemetry.value.state == ConnectionState.CONNECTING) return
-        if (server.protocol == VpnServerEntity.PROTOCOL_FPN_PROXY) {
-            connectFpnProxy(server)
-        } else {
-            connectWireGuard(server)
-        }
-    }
-
-    private fun connectFpnProxy(server: VpnServerEntity) {
         scope.launch {
             val prefs = repository.preferences.first()
             val flag = CountryCatalog.flagEmoji(server.countryCode)
@@ -121,100 +103,16 @@ class VpnTunnelController(
                     activeServerName = "${server.countryName} · ${server.name}",
                     activeCountryFlag = flag,
                     activeEndpoint = "${server.endpointHost}:${server.endpointPort}",
-                    activeProtocol = VpnServerEntity.PROTOCOL_FPN_PROXY,
-                    localProxyEndpoint = null,
                     rxSpeedBps = 0L,
                     txSpeedBps = 0L,
                     sessionRxBytes = 0L,
                     sessionTxBytes = 0L,
                     sessionDurationSec = 0L,
-                    rxHistory = List(24) { 0f },
-                    txHistory = List(24) { 0f },
                     errorMessage = null
                 )
             }
 
             try {
-                val account = repository.getMozillaAccountOnce()
-                val jwt = account?.encryptedFpnProxyToken?.let { KeystoreCrypto.decrypt(it) }.orEmpty()
-                if (jwt.isBlank()) {
-                    _telemetry.update {
-                        it.copy(
-                            state = ConnectionState.ERROR,
-                            errorMessage = "توکن اتصال رایگان موزیلا (FPN) هنوز دریافت نشده. از بخش حساب موزیلا وارد شوید یا روی «بروزرسانی سرورها» بزنید."
-                        )
-                    }
-                    return@launch
-                }
-
-                proxyBridge?.stop()
-                val bridge = FpnLocalProxyBridge(
-                    upstreamHost = server.endpointHost,
-                    upstreamPort = server.endpointPort,
-                    proxyBearerToken = jwt
-                )
-                withContext(Dispatchers.IO) { bridge.start() }
-                proxyBridge = bridge
-
-                connectedAtMs = System.currentTimeMillis()
-                lastSampleTimeMs = connectedAtMs
-                lastRxBytes = 0L
-                lastTxBytes = 0L
-
-                _telemetry.update {
-                    it.copy(
-                        state = ConnectionState.CONNECTED,
-                        localProxyEndpoint = "127.0.0.1:${bridge.localPort}",
-                        errorMessage = null
-                    )
-                }
-                if (prefs.showLiveNotification) {
-                    MaxoVpnMonitorService.start(context)
-                }
-                startTelemetryLoop(isProxyMode = true)
-            } catch (ex: Exception) {
-                proxyBridge?.stop()
-                proxyBridge = null
-                stopTelemetryLoop()
-                MaxoVpnMonitorService.stop(context)
-                _telemetry.update {
-                    it.copy(
-                        state = ConnectionState.ERROR,
-                        errorMessage = "راه‌اندازی پل پروکسی موزیلا ناموفق بود: ${ex.localizedMessage ?: "خطای شبکه"}"
-                    )
-                }
-            }
-        }
-    }
-
-    private fun connectWireGuard(server: VpnServerEntity) {
-        scope.launch {
-            val prefs = repository.preferences.first()
-            val flag = CountryCatalog.flagEmoji(server.countryCode)
-            _telemetry.update {
-                it.copy(
-                    state = ConnectionState.CONNECTING,
-                    activeServerId = server.id,
-                    activeServerName = "${server.countryName} · ${server.name}",
-                    activeCountryFlag = flag,
-                    activeEndpoint = "${server.endpointHost}:${server.endpointPort}",
-                    activeProtocol = VpnServerEntity.PROTOCOL_WIREGUARD,
-                    localProxyEndpoint = null,
-                    rxSpeedBps = 0L,
-                    txSpeedBps = 0L,
-                    sessionRxBytes = 0L,
-                    sessionTxBytes = 0L,
-                    sessionDurationSec = 0L,
-                    rxHistory = List(24) { 0f },
-                    txHistory = List(24) { 0f },
-                    errorMessage = null
-                )
-            }
-
-            try {
-                proxyBridge?.stop()
-                proxyBridge = null
-
                 val wgConfigText = WireGuardConfigParser.buildConfigString(
                     server = server,
                     dnsOverride = prefs.customDns,
@@ -230,20 +128,19 @@ class VpnTunnelController(
                 lastSampleTimeMs = connectedAtMs
                 lastRxBytes = 0L
                 lastTxBytes = 0L
-                usingDeviceTrafficFallback = false
 
                 _telemetry.update { it.copy(state = ConnectionState.CONNECTED, errorMessage = null) }
                 if (prefs.showLiveNotification) {
                     MaxoVpnMonitorService.start(context)
                 }
-                startTelemetryLoop(isProxyMode = false)
+                startTelemetryLoop()
             } catch (ex: Exception) {
                 stopTelemetryLoop()
                 MaxoVpnMonitorService.stop(context)
                 _telemetry.update {
                     it.copy(
                         state = ConnectionState.ERROR,
-                        errorMessage = "اتصال برقرار نشد: ${ex.localizedMessage ?: "کانفیگ یا شبکه را بررسی کنید."}"
+                        errorMessage = "اتصال برقرار نشد: ${ex.localizedMessage ?: "کانفیگ WireGuard یا اینترنت را بررسی کنید."}"
                     )
                 }
             }
@@ -256,16 +153,11 @@ class VpnTunnelController(
         scope.launch {
             _telemetry.update { it.copy(state = ConnectionState.DISCONNECTING) }
             stopTelemetryLoop()
-            proxyBridge?.stop()
-            proxyBridge = null
-            runCatching {
-                backend.setState(maxoTunnel, Tunnel.State.DOWN, null)
-            }
+            runCatching { backend.setState(maxoTunnel, Tunnel.State.DOWN, null) }
             MaxoVpnMonitorService.stop(context)
             _telemetry.update {
                 it.copy(
                     state = ConnectionState.DISCONNECTED,
-                    localProxyEndpoint = null,
                     rxSpeedBps = 0L,
                     txSpeedBps = 0L,
                     errorMessage = null
@@ -274,14 +166,7 @@ class VpnTunnelController(
         }
     }
 
-    fun clearError() {
-        _telemetry.update {
-            if (it.state == ConnectionState.ERROR) it.copy(state = ConnectionState.DISCONNECTED, errorMessage = null)
-            else it.copy(errorMessage = null)
-        }
-    }
-
-    private fun startTelemetryLoop(isProxyMode: Boolean) {
+    private fun startTelemetryLoop() {
         monitorJob?.cancel()
         monitorJob = scope.launch {
             val baseTrafficRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
@@ -293,30 +178,12 @@ class VpnTunnelController(
                 val elapsedSec = ((now - lastSampleTimeMs) / 1000.0).coerceAtLeast(0.5)
                 lastSampleTimeMs = now
 
-                val currentRx: Long
-                val currentTx: Long
-                if (isProxyMode) {
-                    val b = proxyBridge
-                    currentRx = b?.totalRxBytes() ?: 0L
-                    currentTx = b?.totalTxBytes() ?: 0L
-                } else {
-                    val stats = runCatching { backend.getStatistics(maxoTunnel) }.getOrNull()
-                    val wgRx = stats?.totalRx() ?: 0L
-                    val wgTx = stats?.totalTx() ?: 0L
-                    if (wgRx > 0L || wgTx > 0L || !usingDeviceTrafficFallback) {
-                        if (wgRx == 0L && wgTx == 0L && (now - connectedAtMs) > 4000L) {
-                            usingDeviceTrafficFallback = true
-                            currentRx = (TrafficStats.getTotalRxBytes() - baseTrafficRx).coerceAtLeast(0L)
-                            currentTx = (TrafficStats.getTotalTxBytes() - baseTrafficTx).coerceAtLeast(0L)
-                        } else {
-                            currentRx = wgRx
-                            currentTx = wgTx
-                        }
-                    } else {
-                        currentRx = (TrafficStats.getTotalRxBytes() - baseTrafficRx).coerceAtLeast(0L)
-                        currentTx = (TrafficStats.getTotalTxBytes() - baseTrafficTx).coerceAtLeast(0L)
-                    }
-                }
+                val stats = runCatching { backend.getStatistics(maxoTunnel) }.getOrNull()
+                val wgRx = stats?.totalRx() ?: 0L
+                val wgTx = stats?.totalTx() ?: 0L
+
+                val currentRx = if (wgRx > 0L || wgTx > 0L) wgRx else (TrafficStats.getTotalRxBytes() - baseTrafficRx).coerceAtLeast(0L)
+                val currentTx = if (wgRx > 0L || wgTx > 0L) wgTx else (TrafficStats.getTotalTxBytes() - baseTrafficTx).coerceAtLeast(0L)
 
                 val rxDelta = (currentRx - lastRxBytes).coerceAtLeast(0L)
                 val txDelta = (currentTx - lastTxBytes).coerceAtLeast(0L)
@@ -332,16 +199,12 @@ class VpnTunnelController(
                 }
 
                 _telemetry.update { prev ->
-                    val updatedRxHistory = (prev.rxHistory.drop(1) + rxSpeed.toFloat()).takeLast(24)
-                    val updatedTxHistory = (prev.txHistory.drop(1) + txSpeed.toFloat()).takeLast(24)
                     prev.copy(
                         rxSpeedBps = rxSpeed,
                         txSpeedBps = txSpeed,
                         sessionRxBytes = currentRx,
                         sessionTxBytes = currentTx,
-                        sessionDurationSec = durationSec,
-                        rxHistory = updatedRxHistory,
-                        txHistory = updatedTxHistory
+                        sessionDurationSec = durationSec
                     )
                 }
             }

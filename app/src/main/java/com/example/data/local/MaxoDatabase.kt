@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [VpnServerEntity::class, MozillaAccountEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class MaxoDatabase : RoomDatabase() {

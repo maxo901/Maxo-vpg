@@ -8,61 +8,59 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+val LalezarFamily = FontFamily(
+    Font(R.font.lalezar, FontWeight.Normal),
+    Font(R.font.lalezar, FontWeight.Bold)
+)
+
 val VazirmatnFamily = FontFamily(
     Font(R.font.vazirmatn, FontWeight.Normal),
     Font(R.font.vazirmatn, FontWeight.Medium),
-    Font(R.font.vazirmatn, FontWeight.SemiBold),
     Font(R.font.vazirmatn, FontWeight.Bold)
 )
 
 val JetBrainsMonoFamily = FontFamily(
     Font(R.font.jetbrains_mono, FontWeight.Normal),
-    Font(R.font.jetbrains_mono, FontWeight.Medium),
     Font(R.font.jetbrains_mono, FontWeight.Bold)
 )
 
 val AppTypography = Typography(
     displaySmall = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 30.sp,
-        lineHeight = 38.sp
+        fontFamily = LalezarFamily,
+        fontSize = 32.sp,
+        lineHeight = 40.sp
     ),
     headlineMedium = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp
+        fontFamily = LalezarFamily,
+        fontSize = 26.sp,
+        lineHeight = 34.sp
     ),
     headlineSmall = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = LalezarFamily,
+        fontSize = 22.sp,
+        lineHeight = 30.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = LalezarFamily,
         fontSize = 20.sp,
         lineHeight = 28.sp
     ),
-    titleLarge = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 18.sp,
-        lineHeight = 26.sp
-    ),
     titleMedium = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
+        fontFamily = LalezarFamily,
+        fontSize = 17.sp,
         lineHeight = 24.sp
     ),
     titleSmall = TextStyle(
         fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp
     ),
     bodyLarge = TextStyle(
         fontFamily = VazirmatnFamily,
         fontWeight = FontWeight.Normal,
-        fontSize = 15.sp,
-        lineHeight = 24.sp
+        fontSize = 14.sp,
+        lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = VazirmatnFamily,
@@ -77,9 +75,8 @@ val AppTypography = Typography(
         lineHeight = 18.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = VazirmatnFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
+        fontFamily = LalezarFamily,
+        fontSize = 15.sp,
         lineHeight = 20.sp
     ),
     labelMedium = TextStyle(

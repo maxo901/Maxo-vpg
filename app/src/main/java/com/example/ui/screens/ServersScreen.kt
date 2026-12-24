@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +23,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
@@ -41,9 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -58,6 +56,7 @@ import com.example.ui.theme.ConnectedEmerald
 import com.example.ui.theme.CrimsonGlow
 import com.example.ui.theme.GarnetSurface
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LalezarFamily
 import com.example.ui.theme.PingAmber
 import com.example.ui.theme.RoseGold
 import com.example.ui.theme.SmokedBurgundy
@@ -99,7 +98,7 @@ fun ServersScreen(
             .fillMaxSize()
             .padding(horizontal = 20.dp)
     ) {
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -109,11 +108,12 @@ fun ServersScreen(
             Column {
                 Text(
                     text = stringResource(R.string.servers_title),
-                    style = MaterialTheme.typography.headlineMedium,
+                    fontFamily = LalezarFamily,
+                    fontSize = 26.sp,
                     color = WarmIvory
                 )
                 Text(
-                    text = "${servers.size} سرور ثبت‌شده · تست پینگ واقعی",
+                    text = "${servers.size} سرور واقعی WireGuard",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -133,17 +133,16 @@ fun ServersScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (servers.isNotEmpty()) {
-            // Search box
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchChange,
                 placeholder = { Text(stringResource(R.string.search_servers_hint)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = RoseGold) },
                 singleLine = true,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = SmokedBurgundy,
                     unfocusedContainerColor = SmokedBurgundy,
@@ -155,7 +154,6 @@ fun ServersScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Ping & Auto-select Best bar
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 Button(
                     onClick = onTestAllPings,
@@ -168,16 +166,16 @@ fun ServersScreen(
                         .testTag("test_all_pings_button")
                 ) {
                     if (isTestingPings) {
-                        CircularProgressIndicator(
-                            strokeWidth = 2.dp,
-                            color = RoseGold,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = RoseGold, modifier = Modifier.size(18.dp))
                     } else {
                         Icon(Icons.Rounded.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isTestingPings) stringResource(R.string.testing_pings) else stringResource(R.string.test_all_pings))
+                    Text(
+                        text = if (isTestingPings) "در حال تست…" else "تست پینگ",
+                        fontFamily = LalezarFamily,
+                        fontSize = 15.sp
+                    )
                 }
 
                 Button(
@@ -192,7 +190,11 @@ fun ServersScreen(
                 ) {
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.select_best))
+                    Text(
+                        text = stringResource(R.string.select_best),
+                        fontFamily = LalezarFamily,
+                        fontSize = 15.sp
+                    )
                 }
             }
 
@@ -213,63 +215,63 @@ fun ServersScreen(
                 }
             }
         } else {
-            // Atmospheric Empty State with custom generated illustration
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(bottom = 36.dp)
+                    .padding(bottom = 48.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_empty_servers),
-                    contentDescription = stringResource(R.string.empty_servers_title),
-                    contentScale = ContentScale.Crop,
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .border(1.dp, WineBorder, RoundedCornerShape(24.dp))
-                )
-                Spacer(modifier = Modifier.height(20.dp))
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(SmokedBurgundy)
+                        .border(1.dp, WineBorder, RoundedCornerShape(20.dp))
+                ) {
+                    Icon(Icons.Rounded.Dns, contentDescription = null, tint = CrimsonGlow, modifier = Modifier.size(34.dp))
+                }
+                Spacer(modifier = Modifier.height(18.dp))
                 Text(
-                    text = stringResource(R.string.empty_servers_title),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = "هنوز کانفیگ واقعی اضافه نشده",
+                    fontFamily = LalezarFamily,
+                    fontSize = 22.sp,
                     color = WarmIvory
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = stringResource(R.string.empty_servers_desc),
+                    text = "هیچ سرور فیک یا نمایشی در برنامه قرار ندارد. فایل WireGuard (.conf) خود را وارد کنید یا حساب دارای اشتراک Mozilla VPN را متصل نمایید.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(22.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
-                        onClick = onOpenAccount,
+                        onClick = onOpenImportFile,
                         colors = ButtonDefaults.buttonColors(containerColor = CrimsonGlow, contentColor = WarmIvory),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(50.dp)
                     ) {
-                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("حساب موزیلا")
+                        Text("افزودن .conf", fontFamily = LalezarFamily, fontSize = 15.sp)
                     }
                     Button(
-                        onClick = onOpenImportFile,
+                        onClick = onOpenAccount,
                         colors = ButtonDefaults.buttonColors(containerColor = GarnetSurface, contentColor = RoseGold),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(50.dp)
                     ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("فایل .conf")
+                        Text("حساب موزیلا", fontFamily = LalezarFamily, fontSize = 15.sp)
                     }
                 }
             }
@@ -302,35 +304,26 @@ private fun ServerItemCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(if (server.isSelected) GarnetSurface else SmokedBurgundy.copy(alpha = 0.9f))
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (server.isSelected) GarnetSurface else SmokedBurgundy)
             .border(
                 width = if (server.isSelected) 1.5.dp else 1.dp,
                 color = if (server.isSelected) CrimsonGlow else WineBorderSoft,
-                shape = RoundedCornerShape(18.dp)
+                shape = RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onSelect)
-            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp)
+            .padding(start = 14.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
             .testTag("server_card_${server.id}")
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(SmokedBurgundy)
-                .border(1.dp, WineBorderSoft, RoundedCornerShape(12.dp))
-        ) {
-            Text(text = flag, fontSize = 22.sp)
-        }
-
+        Text(text = flag, fontSize = 24.sp)
         Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     text = "${server.countryName} · ${server.name}",
-                    style = MaterialTheme.typography.titleSmall,
+                    fontFamily = LalezarFamily,
+                    fontSize = 16.sp,
                     color = WarmIvory,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -347,14 +340,8 @@ private fun ServerItemCard(
                     )
                 }
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            val sourceBadge = when {
-                server.protocol == VpnServerEntity.PROTOCOL_FPN_PROXY -> "Mozilla Free · FPN"
-                server.source == VpnServerEntity.SOURCE_MOZILLA -> "Mozilla · WireGuard"
-                else -> "WireGuard"
-            }
             Text(
-                text = "${server.endpointHost}:${server.endpointPort}  •  $sourceBadge",
+                text = "${server.endpointHost}:${server.endpointPort} · ${if (server.source == VpnServerEntity.SOURCE_MOZILLA) "Mozilla" else "WireGuard"}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -377,7 +364,7 @@ private fun ServerItemCard(
                 contentDescription = "انتخاب شده",
                 tint = ConnectedEmerald,
                 modifier = Modifier
-                    .padding(end = 4.dp)
+                    .padding(end = 2.dp)
                     .size(20.dp)
             )
         }
@@ -386,7 +373,7 @@ private fun ServerItemCard(
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
                 contentDescription = "حذف سرور",
-                tint = RoseGold.copy(alpha = 0.75f),
+                tint = RoseGold.copy(alpha = 0.7f),
                 modifier = Modifier.size(20.dp)
             )
         }

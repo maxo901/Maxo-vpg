@@ -13,19 +13,18 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dns
@@ -36,6 +35,9 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -54,6 +56,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -73,8 +76,10 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MozillaPortalScreen
 import com.example.ui.screens.ServersScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.theme.ConnectedEmerald
 import com.example.ui.theme.CrimsonGlow
 import com.example.ui.theme.GarnetSurface
+import com.example.ui.theme.LalezarFamily
 import com.example.ui.theme.MaxoVpnTheme
 import com.example.ui.theme.ObsidianVoid
 import com.example.ui.theme.RoseGold
@@ -131,19 +136,16 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
     var showManualDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    // Android VPN permission dialog launcher
     val vpnPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         viewModel.onVpnPermissionResult(result.resultCode == android.app.Activity.RESULT_OK)
     }
 
-    // Android 13+ notification permission launcher
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { /* Live notification works silently when granted */ }
+    ) { }
 
-    // Zero-permission SAF document picker for importing WireGuard .conf files
     val confFilePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -156,8 +158,12 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
         }
     }
 
-    // Request POST_NOTIFICATIONS gracefully on Android 13+ once on startup
+    // Request VPN permission AND notification permission cleanly on startup
     LaunchedEffect(Unit) {
+        val vpnIntent = app.tunnelController.prepareVpnIntent()
+        if (vpnIntent != null) {
+            vpnPermissionLauncher.launch(vpnIntent)
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -169,7 +175,6 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
         }
     }
 
-    // Collect one-shot UI events
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
@@ -186,7 +191,6 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
         }
     }
 
-    // Handle back navigation on secondary tabs cleanly
     if (currentDestination != AppDestination.HOME && pendingPortalUrl == null) {
         BackHandler { viewModel.navigateTo(AppDestination.HOME) }
     }
@@ -201,7 +205,6 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ObsidianVoid)) {
-        // Persistent animated burgundy particle canvas behind all tabs
         BurgundyParticleBackground(
             connectionState = telemetry.state,
             particlesEnabled = preferences.particlesEnabled
@@ -226,7 +229,7 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                 bottomBar = {
                     if (!useRail) {
                         NavigationBar(
-                            containerColor = VelvetWine.copy(alpha = 0.94f),
+                            containerColor = VelvetWine,
                             windowInsets = WindowInsets.navigationBars,
                             tonalElevation = 0.dp
                         ) {
@@ -241,10 +244,10 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                                             contentDescription = stringResource(item.labelRes)
                                         )
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    label = { Text(stringResource(item.labelRes), fontFamily = LalezarFamily) },
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = WarmIvory,
-                                        selectedTextColor = RoseGold,
+                                        selectedTextColor = WarmIvory,
                                         indicatorColor = CrimsonGlow.copy(alpha = 0.35f),
                                         unselectedIconColor = RoseGold.copy(alpha = 0.6f),
                                         unselectedTextColor = RoseGold.copy(alpha = 0.6f)
@@ -262,7 +265,7 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                 ) {
                     if (useRail) {
                         NavigationRail(
-                            containerColor = VelvetWine.copy(alpha = 0.92f),
+                            containerColor = VelvetWine,
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)
                         ) {
                             navItems.forEach { item ->
@@ -276,10 +279,10 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                                             contentDescription = stringResource(item.labelRes)
                                         )
                                     },
-                                    label = { Text(stringResource(item.labelRes)) },
+                                    label = { Text(stringResource(item.labelRes), fontFamily = LalezarFamily) },
                                     colors = NavigationRailItemDefaults.colors(
                                         selectedIconColor = WarmIvory,
-                                        selectedTextColor = RoseGold,
+                                        selectedTextColor = WarmIvory,
                                         indicatorColor = CrimsonGlow.copy(alpha = 0.35f),
                                         unselectedIconColor = RoseGold.copy(alpha = 0.6f),
                                         unselectedTextColor = RoseGold.copy(alpha = 0.6f)
@@ -289,10 +292,9 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                         }
                     }
 
-                    AnimatedContent(
+                    Crossfade(
                         targetState = currentDestination,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tab_switch",
+                        label = "tab_fade",
                         modifier = Modifier.weight(1f)
                     ) { dest ->
                         when (dest) {
@@ -325,8 +327,6 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
                                 mozillaAccount = mozillaAccount,
                                 isBusy = isMozillaBusy,
                                 onAddMozillaAccount = viewModel::startMozillaLoginFlow,
-                                onOpenFirefoxAccounts = viewModel::openFirefoxAccountsPortal,
-                                onSyncFreeServers = viewModel::syncFreeMozillaServers,
                                 onRefreshMozillaServers = viewModel::refreshMozillaServers,
                                 onSignOutMozilla = viewModel::signOutMozilla,
                                 onImportConfFile = {
@@ -350,58 +350,43 @@ private fun MaxoVpnRoot(viewModel: MaxoVpnViewModel) {
             }
         }
 
-        // In-app hardened Mozilla Account / VPN OAuth PKCE portal overlay
         pendingPortalUrl?.let { portalUrl ->
             MozillaPortalScreen(
                 initialUrl = portalUrl,
                 isPkceLogin = activePkceSession != null,
-                expectedState = activePkceSession?.state,
+                callbackPort = activePkceSession?.callbackPort,
                 onAuthCodeReceived = viewModel::onMozillaAuthCodeReceived,
                 onClose = viewModel::dismissMozillaPortal
             )
         }
 
         accountAddedBanner?.let { (email, serverCount) ->
-            androidx.compose.material3.AlertDialog(
+            AlertDialog(
                 onDismissRequest = viewModel::dismissAccountAddedBanner,
                 containerColor = GarnetSurface,
                 title = {
-                    androidx.compose.foundation.layout.Row(
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Person,
-                            contentDescription = null,
-                            tint = com.example.ui.theme.ConnectedEmerald
-                        )
-                        androidx.compose.foundation.layout.Spacer(
-                            modifier = Modifier.padding(start = 8.dp)
-                        )
-                        Text(
-                            text = "حساب موزیلا اضافه شد!",
-                            color = WarmIvory
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Person, contentDescription = null, tint = ConnectedEmerald)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("حساب موزیلا اضافه شد", fontFamily = LalezarFamily, color = WarmIvory)
                     }
                 },
                 text = {
                     Text(
                         text = if (serverCount > 0) {
-                            "حساب $email با موفقیت تأیید شد و $serverCount سرور از موزیلا (WireGuard / رایگان FPN) به‌صورت خودکار دریافت و به لیست اضافه گردید. اکنون تست پینگ واقعی اجرا می‌شود."
+                            "حساب $email تأیید شد و $serverCount سرور واقعی WireGuard به لیست اضافه گردید."
                         } else {
-                            "حساب $email با موفقیت به MAXO VPN اضافه شد.\n\nاگر لیست سرورهای موزیلا خالی بود، روی دکمه «بروزرسانی سرورها» بزنید یا کانفیگ WireGuard دلخواه خود را وارد کنید."
+                            "حساب $email اضافه شد اما اشتراک فعال Mozilla VPN ندارد.\n\nبرای اتصال واقعی در MAXO VPN، فایل کانفیگ WireGuard (.conf) خود را وارد کنید."
                         },
                         color = RoseGold
                     )
                 },
                 confirmButton = {
-                    androidx.compose.material3.Button(
+                    Button(
                         onClick = viewModel::dismissAccountAddedBanner,
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = CrimsonGlow,
-                            contentColor = WarmIvory
-                        )
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonGlow, contentColor = WarmIvory)
                     ) {
-                        Text(if (serverCount > 0) "مشاهده سرورها" else "متوجه شدم")
+                        Text(if (serverCount > 0) "مشاهده سرورها" else "باشه", fontFamily = LalezarFamily)
                     }
                 }
             )
